@@ -12,17 +12,34 @@ att kora och visa upp.
 
 Kor: python jula_agent.py            (kor exempelfragor)
 Kor: python jula_agent.py --chat     (interaktivt lage)
+Kor: python jula_agent.py --data produkter.csv [--chat]
+                                     (egen produktdata, se produktdata.py)
 Kraver: inga externa paket for grundlaget (jula_scraper.py kraver
         separat "playwright" + "playwright-stealth" om skrapning ska testas)
 """
 
+import argparse
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+
 from mock_data import MOCK_PRODUKTER
+from produktdata import ProduktdataFel, las_csv
 
 try:
     import jula_scraper
     SKRAPNING_TILLGANGLIG = True
 except ImportError:
     SKRAPNING_TILLGANGLIG = False
+
+_produkter = MOCK_PRODUKTER
+
+
+def anvand_produkter(produkter: list[dict]) -> None:
+    """Byter ut datan som agenten svarar fran."""
+    global _produkter
+    _produkter = produkter
 
 
 def sok_produkt(sokord: str) -> list[dict]:
@@ -37,14 +54,14 @@ def sok_produkt(sokord: str) -> list[dict]:
     sokord_lower = sokord.lower()
     traffar = [
         {"namn": p["namn"], "artikelnummer": p["artikelnummer"], "kategori": p["kategori"]}
-        for p in MOCK_PRODUKTER
+        for p in _produkter
         if sokord_lower in p["namn"].lower() or sokord_lower in p["beskrivning"].lower()
     ]
-    return traffar if traffar else [{"info": "Ingen produkt hittades pa mockat data."}]
+    return traffar if traffar else [{"info": "Ingen produkt hittades."}]
 
 
 def hamta_produktdetaljer(artikelnummer: str) -> dict:
-    for p in MOCK_PRODUKTER:
+    for p in _produkter:
         if p["artikelnummer"] == artikelnummer:
             return p
     return {"fel": f"Hittade ingen produkt med artikelnummer {artikelnummer}"}
@@ -90,7 +107,7 @@ def _hitta_relevanta_produkter(fraga: str) -> list[dict]:
         return []
 
     poang = []
-    for p in MOCK_PRODUKTER:
+    for p in _produkter:
         soktext = _normalisera(
             p["namn"] + " " + p["beskrivning"] + " " + p["kategori"]
         )
@@ -115,14 +132,22 @@ def _ar_janej_fraga(fraga: str) -> bool:
     return _normalisera(fraga).startswith(("har vi", "finns det", "har ni", "finns ni"))
 
 
+def _ar_slut(p: dict) -> bool:
+    """Sant nar saldot ar ett tal som ar noll eller negativt."""
+    m = re.match(r"-?\d+", p["saldo_partille"])
+    return bool(m) and int(m.group()) <= 0
+
+
 def _formattera_en(p: dict, fraga_norm: str, janej: bool) -> str:
     namn = p["namn"]
     artnr = p["artikelnummer"]
-    hyllplats = p["hyllplats_partille"]
-    saldo = p["saldo_partille"]
-    pris = p["pris"]
+    hyllplats = p["hyllplats_partille"] or "okänd hyllplats"
+    saldo = p["saldo_partille"] or "okänt"
+    pris = p["pris"] or "okänt"
 
-    prefix = "Ja! " if janej else ""
+    prefix = ""
+    if janej:
+        prefix = "Den är slut just nu. " if _ar_slut(p) else "Ja! "
 
     if _fraga_om_beskrivning(fraga_norm):
         return (
@@ -152,7 +177,8 @@ def stall_fraga(fraga: str) -> str:
     for i, p in enumerate(relevanta, 1):
         rader.append(
             f"{i}. {p['namn']} (art.nr {p['artikelnummer']}) – "
-            f"{p['hyllplats_partille']}, {p['saldo_partille']}. Pris: {p['pris']}."
+            f"{p['hyllplats_partille'] or 'okänd hyllplats'}, "
+            f"{p['saldo_partille'] or 'okänt saldo'}. Pris: {p['pris'] or 'okänt'}."
         )
     return "\n".join(rader)
 
@@ -178,9 +204,37 @@ def kor_interaktivt():
             print(f"Assistent: {stall_fraga(fraga)}")
 
 
-if __name__ == "__main__":
-    import sys
-    if "--chat" in sys.argv:
+def _ladda_csv(sokvag: str) -> None:
+    produkter, overhoppade = las_csv(sokvag)
+    anvand_produkter(produkter)
+    andrad = datetime.fromtimestamp(Path(sokvag).stat().st_mtime)
+    print(f"Data: {sokvag}, {len(produkter)} produkter, filen ändrad {andrad:%Y-%m-%d %H:%M}")
+    if overhoppade:
+        rader = ", ".join(map(str, overhoppade[:10]))
+        mer = " med flera" if len(overhoppade) > 10 else ""
+        print(
+            f"Hoppade över {len(overhoppade)} rader utan namn eller "
+            f"artikelnummer (rad {rader}{mer})"
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Jula Partille personalassistent")
+    parser.add_argument("--chat", action="store_true", help="interaktivt läge")
+    parser.add_argument("--data", metavar="FIL.csv", help="produktdata i CSV (annars exempeldata)")
+    args = parser.parse_args()
+
+    if args.data:
+        try:
+            _ladda_csv(args.data)
+        except ProduktdataFel as e:
+            sys.exit(f"Fel: {e}")
+
+    if args.chat:
         kor_interaktivt()
     else:
         kor_exempelfragor()
+
+
+if __name__ == "__main__":
+    main()

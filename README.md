@@ -16,6 +16,9 @@ eller extern AI-tjänst. Se `jula_agent.py` för regellogiken.
 .
 ├── jula_agent.py              # Huvudlösningen – kör detta för demo
 ├── mock_data.py                # Exempeldata som jula_agent.py använder
+├── produktdata.py              # Läser produktdata från CSV
+├── exempel_produkter.csv       # Mall för CSV-filen (samma exempeldata)
+├── test_produktdata.py         # Tester för CSV-stödet
 ├── README.md
 └── forsok-realtidsdata/        # Dokumenterade försök att hämta skarp data
     ├── jula_scraper.py         #   Playwright-skrapning (blockerad av Cloudflare)
@@ -44,6 +47,8 @@ misslyckas (agenten faller då automatiskt tillbaka på `mock_data.py`).
 ```bash
 python jula_agent.py            # kör tre exempelfrågor
 python jula_agent.py --chat     # interaktivt läge
+python jula_agent.py --data exempel_produkter.csv --chat   # egen produktdata
+python -m unittest              # tester
 ```
 Inga externa paket krävs för grundläget (`jula_agent.py` + `mock_data.py`).
 Vill du testa skrapningsförsöket i `forsok-realtidsdata/`:
@@ -53,6 +58,28 @@ playwright install chromium
 python forsok-realtidsdata/jula_scraper.py "skruvdragare"
 ```
 
+## Egen produktdata (CSV)
+Med `--data` svarar agenten från en CSV-fil i stället för `mock_data.py`.
+Utgå från `exempel_produkter.csv`.
+
+| Kolumn | Krävs | Exempel |
+|---|---|---|
+| `artikelnummer` | ja | `030725` |
+| `namn` | ja | `Skruvdragare Kit 35 Nm` |
+| `kategori` | nej | `Verktyg och maskiner` |
+| `beskrivning` | nej | fritext, används i sökningen |
+| `pris` | nej | `129,90` |
+| `hyllplats` | nej | `Hylla E03, Fack 2` |
+| `saldo` | nej | `12` |
+
+Semikolon, komma och tabb fungerar som avgränsare. Filen kan vara sparad i
+UTF-8 eller Windows-1252. Artikelnummer kortare än sex siffror fylls ut med
+nollor, eftersom Excel gärna tar bort dem. Rader utan namn eller artikelnummer
+hoppas över och rapporteras vid start. Går filen inte att läsa avslutas
+programmet med ett felmeddelande, det byter inte till exempeldata.
+
+Saldot är så färskt som filen. Agenten skriver ut när filen senast ändrades.
+
 ## Viktiga begränsningar (se även rapporten, avsnitt 4–5)
 1. **Endast nyckelordsmatchning**, ingen förståelse av naturligt språk
    utöver det. Synonymer och omskrivningar som inte delar ordstam med
@@ -60,7 +87,7 @@ python forsok-realtidsdata/jula_scraper.py "skruvdragare"
 2. **Skrapning och API-försök fungerar inte i praktiken** just nu –
    `forsok-realtidsdata/jula_scraper.py` blockerades av Cloudflare och
    `forsok-realtidsdata/jula_api.py` saknar giltig autentisering.
-   Prototypen kör därför alltid mot `mock_data.py`.
+   Prototypen kör därför mot `mock_data.py`, eller mot en egen CSV-fil.
 3. Hyllplatser och saldon i `mock_data.py` är **exempeldata**, inte
    verklig lagerstatus – endast artikelnummer och produktnamn är hämtade
    från jula.se.
